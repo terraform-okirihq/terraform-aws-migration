@@ -21,6 +21,9 @@ module "migration" {
   onprem_cidrs = ["10.0.0.0/8"]
   alert_email  = "migration@globex.example"
 
+  # Production turns the dashboard on; alarm when change capture lags 5 minutes; cap the tooling's monthly spend.
+  monitoring = { replication_lag_seconds = 300, budget_monthly_usd = 2500 }
+
   databases = {
     hr = {
       source = { engine = "oracle", database_name = "HRPROD", ssl_mode = "verify-ca", ca_certificate_pem = "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----", secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:oracle-hr-AbCdEf" }

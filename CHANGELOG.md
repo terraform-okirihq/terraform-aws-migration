@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+**Upgrade notes**
+
+- Every resource gains the tag `MigrationStack = <name>-<env>-mig` (an in-place tag update on the next apply).
+- An instance-based DMS replication now gets a low-storage alarm, and each of its change-capture tasks a lag
+  alarm (600 s by default; `monitoring.replication_lag_seconds = 0` turns lag alarms off).
+- The production profile now creates a CloudWatch dashboard (`monitoring.dashboard = false` to skip it).
+- A `kms_key_arn` you bring yourself must let `cloudwatch.amazonaws.com` (and `budgets.amazonaws.com` when you set a
+  budget) use it to publish to the encrypted alerts topic.
+
+**Changes**
+
+- `monitoring` input with a new `monitoring` output and a `summary.monitoring` section:
+  - CloudWatch dashboard: DMS lag and throughput, replication instance CPU and storage, DataSync transfers, VPN
+    tunnels, and alarm status.
+  - DMS change-capture lag alarm per instance-based task, and a replication-instance low-storage alarm.
+  - Monthly AWS Budget for the stack (`budget_monthly_usd`), alerting on actual spend percentages and on forecast
+    overrun.
+- The alerts topic policy allows CloudWatch alarms (also used by the VPN-down alarm) and AWS Budgets to publish.
+- `.terraform.lock.hcl` is ignored: callers pin providers in their own configuration.
+
 ## 0.3.0
 
 **Upgrade notes**

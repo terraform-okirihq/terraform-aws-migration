@@ -16,6 +16,7 @@ locals {
       datasync_private_link  = false
       require_alert_email    = false
       interface_endpoints    = false
+      dashboard              = false
     }
     production = {
       dms_min_capacity_units = 2
@@ -29,6 +30,7 @@ locals {
       datasync_private_link  = true
       require_alert_email    = true
       interface_endpoints    = true
+      dashboard              = true
     }
   }
 
@@ -46,6 +48,8 @@ locals {
     ManagedBy   = "terraform"
     Module      = "aws-migration"
     Lifecycle   = "temporary" # destroy this stack after cutover
+    # Unique per stack, so a cost budget (monitoring.budget_monthly_usd) can measure exactly this migration.
+    MigrationStack = "${var.name}-${var.environment}-mig"
   }, var.tags)
 
   has = {

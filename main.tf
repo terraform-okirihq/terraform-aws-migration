@@ -34,7 +34,7 @@ resource "aws_kms_key" "migration" {
       {
         Sid       = "EventsPublishToEncryptedSNS"
         Effect    = "Allow"
-        Principal = { Service = ["events.amazonaws.com", "cloudwatch.amazonaws.com", "s3.amazonaws.com"] }
+        Principal = { Service = ["events.amazonaws.com", "cloudwatch.amazonaws.com", "s3.amazonaws.com", "budgets.amazonaws.com"] }
         Action    = ["kms:Decrypt", "kms:GenerateDataKey*"]
         Resource  = "*"
         Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
@@ -87,6 +87,22 @@ resource "aws_sns_topic_policy" "alerts" {
         Sid       = "AllowEventBridge"
         Effect    = "Allow"
         Principal = { Service = "events.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = aws_sns_topic.alerts.arn
+        Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      },
+      {
+        Sid       = "AllowCloudWatchAlarms"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = aws_sns_topic.alerts.arn
+        Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      },
+      {
+        Sid       = "AllowBudgets"
+        Effect    = "Allow"
+        Principal = { Service = "budgets.amazonaws.com" }
         Action    = "sns:Publish"
         Resource  = aws_sns_topic.alerts.arn
         Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }

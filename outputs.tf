@@ -53,6 +53,18 @@ locals {
   ])
 }
 
+locals {
+  monitoring_summary = {
+    dashboard_url = local.dashboard_on ? "https://${local.region}.console.aws.amazon.com/cloudwatch/home?region=${local.region}#dashboards/dashboard/${local.prefix}" : null
+    alarms        = sort(concat([for a in aws_cloudwatch_metric_alarm.dms_lag : a.alarm_name], aws_cloudwatch_metric_alarm.dms_storage[*].alarm_name, aws_cloudwatch_metric_alarm.vpn_down[*].alarm_name))
+    budget = local.budget_on ? {
+      name  = aws_budgets_budget.migration[0].name
+      limit = "${format("%.2f", var.monitoring.budget_monthly_usd)} USD per month"
+      setup = "Activate MigrationStack as a cost allocation tag once (Billing > Cost allocation tags), or: aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=MigrationStack,Status=Active"
+    } : null
+  }
+}
+
 output "summary" {
   description = "What this module created, and the commands to run the migration and cut over."
   value = {
@@ -72,6 +84,8 @@ output "summary" {
     images     = local.images_summary
     kubernetes = local.kubernetes_summary
     pipelines  = length(local.ci_usage) > 0 ? local.ci_usage : null
+
+    monitoring = local.monitoring_summary
 
     next_steps = local.setup_steps
 
@@ -175,4 +189,9 @@ output "vpc" {
 output "vpn" {
   description = "Site-to-Site VPN details (null without vpn)."
   value       = local.network_summary.vpn
+}
+
+output "monitoring" {
+  description = "Dashboard URL, alarm names and cost budget for this migration."
+  value       = local.monitoring_summary
 }

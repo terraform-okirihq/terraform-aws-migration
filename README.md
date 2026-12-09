@@ -58,6 +58,7 @@ module "migration" {
 - [Kubernetes to EKS](#kubernetes-to-eks)
 - [CI/CD pipelines](#cicd-pipelines)
 - [Schema conversion](#schema-conversion)
+- [Monitoring and cost](#monitoring-and-cost)
 - [Profiles](#profiles)
 - [Guardrails](#guardrails)
 - [Outputs](#outputs)
@@ -407,6 +408,30 @@ module stays AWS-provider-only.
 
 ---
 
+## Monitoring and cost
+
+```hcl
+monitoring = {
+  dashboard               = true   # default: on in production, off in pilot
+  replication_lag_seconds = 300    # alarm when change capture falls behind (default 600; 0 = off)
+  budget_monthly_usd      = 2500   # monthly AWS Budget for this stack (default: none)
+  budget_alert_percents   = [80, 100]
+}
+```
+
+| Feature | Detail |
+|:--------|:-------|
+| Dashboard | CloudWatch dashboard `<name>-<env>-mig`: DMS change-capture lag and full-load throughput, replication instance CPU and storage, DataSync bytes and files per share, VPN tunnel state and traffic, and every alarm's status. The link is in `monitoring.dashboard_url` |
+| Replication lag | One alarm per instance-based DMS task with change capture, on `CDCLatencyTarget`. Lag near zero tells you a database is ready to cut over. DMS Serverless lag is shown on each replication's page in the DMS console |
+| Replication storage | Alarm when the DMS replication instance has under 10% storage free (raise `overrides.dms_instance_storage`) |
+| Cost budget | Monthly AWS Budget on resources tagged `MigrationStack = <name>-<env>-mig`. Alerts at each `budget_alert_percents` of actual spend and when the forecast passes 100%. Activate `MigrationStack` as a cost allocation tag once (command in `monitoring.budget.setup`) |
+
+Alarms and budget alerts go to the same alerts topic as DMS and DataSync events (`alert_email`). If you bring your
+own `kms_key_arn`, its policy must also let `cloudwatch.amazonaws.com` and `budgets.amazonaws.com` use it, as the
+module's own key does.
+
+---
+
 ## Profiles
 
 | Setting | `pilot` (default) | `production` |
@@ -418,6 +443,7 @@ module stays AWS-provider-only.
 | Customer-managed KMS key | no (AWS-managed keys) | yes, unless you pass `kms_key_arn` |
 | DataSync agents over PrivateLink | no | yes |
 | Log retention | 14 days | 90 days |
+| CloudWatch dashboard | no | yes |
 | `alert_email` | optional | required |
 
 Override any of these with `overrides = { dms_max_capacity_units = 32 }`; the `settings` output lists every key.
@@ -449,6 +475,7 @@ The plan stops with a clear message instead of failing halfway through an apply:
 | `kubernetes` without a target cluster; `roles-anywhere` without `onprem_ca_certificate_pem` | Set them |
 | Pipelines without a repository / issuer / subjects, Jenkins without a CA, CodeBuild without a repo URL, a subject starting with `*` | Fix `pipelines` |
 | Unknown OS, engine, share type or mode | Use a supported value |
+| Negative `monitoring.replication_lag_seconds` or a budget that is not positive | Fix `monitoring` |
 
 ---
 
@@ -471,6 +498,7 @@ The plan stops with a clear message instead of failing halfway through an apply:
 | `schema_conversion_network` | Input for the schema-conversion submodule |
 | `vpc` | VPC, private subnets and route tables (built here or discovered) |
 | `vpn` | VPN connection, tunnel IPs, router-config commands |
+| `monitoring` | Dashboard URL, alarm names, cost budget |
 
 ---
 
@@ -528,7 +556,7 @@ terraform test
 ```
 
 The suite runs a from-scratch landing zone (VPC + VPN + DNS), a VPN on a Transit Gateway with BGP, a mixed estate (seven database engines, four share types, five operating systems), Kerberos /
-S3 / Azure sources, MGN automation, images + Kubernetes + all seven CI systems, a production deployment on the
+S3 / Azure sources, MGN automation, the dashboard, lag alarms and cost budget, images + Kubernetes + all seven CI systems, a production deployment on the
 platform module, and every guardrail, against mocked providers: no credentials, nothing created. The
 schema-conversion submodule has its own suite (`cd modules/schema-conversion && terraform test`). CI runs on every push and pull request: format, TFLint, validate (module and all examples), tests,
 Gitleaks and Checkov.
@@ -550,6 +578,7 @@ Gitleaks and Checkov.
 ├── images.tf          # ECR repositories, pull-through caches, copy commands
 ├── kubernetes.tf      # Velero bucket, EKS + on-prem access, runbook
 ├── cicd.tf            # Deploy roles for GitHub, GitLab, Bitbucket, CircleCI, Azure DevOps, Jenkins, CodeBuild
+├── monitoring.tf      # CloudWatch dashboard, DMS lag and storage alarms, cost budget
 ├── outputs.tf         # summary runbook and building-block outputs
 ├── versions.tf
 ├── modules/

@@ -23,3 +23,6 @@ terraform.rc
 .DS_Store
 .idea/
 .vscode/
+
+# Provider lock files: this is a reusable module; callers pin providers in their own configuration
+.terraform.lock.hcl

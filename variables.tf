@@ -151,6 +151,45 @@ variable "alert_email" {
   default     = ""
 }
 
+variable "monitoring" {
+  description = <<-EOT
+    Watching the migration until cutover. Alarms and budget alerts go to the alerts topic (alert_email).
+      dashboard:               CloudWatch dashboard for DMS, DataSync and the VPN (default: on in production, off in pilot)
+      replication_lag_seconds: alarm when an instance-based DMS task's CDC latency stays above this (0 = off).
+                               Lag near zero is the signal that a database is ready to cut over.
+      budget_monthly_usd:      monthly AWS Budget on this stack's costs (tag MigrationStack; activate it as a
+                               cost allocation tag in Billing). null = no budget
+      budget_alert_percents:   actual-spend percentages of the budget that alert; a forecast over 100% also alerts
+  EOT
+  type = object({
+    dashboard               = optional(bool)
+    replication_lag_seconds = optional(number, 600)
+    budget_monthly_usd      = optional(number)
+    budget_alert_percents   = optional(list(number), [80, 100])
+  })
+  default = {}
+
+  validation {
+    condition     = try(var.monitoring.replication_lag_seconds >= 0, false)
+    error_message = "monitoring.replication_lag_seconds must be a number of seconds, or 0 to turn the alarms off."
+  }
+
+  validation {
+    condition     = try(var.monitoring.budget_monthly_usd, null) == null || try(var.monitoring.budget_monthly_usd > 0, false)
+    error_message = "monitoring.budget_monthly_usd must be a positive amount, or null for no budget."
+  }
+
+  validation {
+    condition     = alltrue([for p in var.monitoring.budget_alert_percents : p > 0 && p <= 1000])
+    error_message = "monitoring.budget_alert_percents must be percentages between 0 and 1000."
+  }
+
+  validation {
+    condition     = length(distinct(var.monitoring.budget_alert_percents)) <= 9
+    error_message = "monitoring.budget_alert_percents takes at most 9 distinct values: AWS Budgets allows 10 notifications per budget, and one is the forecast alert."
+  }
+}
+
 variable "kms_key_arn" {
   description = "Existing KMS key for DMS, logs, EBS staging disks and SNS. Null = create one (production) or use AWS-managed keys (pilot). A key you bring yourself must allow s3.amazonaws.com to call kms:GenerateDataKey and kms:Decrypt from this account, so deletion alerts on the module's buckets can publish to the encrypted topic."
   type        = string

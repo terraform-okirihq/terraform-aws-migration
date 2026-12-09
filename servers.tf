@@ -157,7 +157,7 @@ locals {
       "--default-large-staging-disk-type GP3 ${local.mgn_ebs_encryption}",
       "--bandwidth-throttling ${var.servers.bandwidth_mbps}",
       var.servers.use_private_ip ? "--data-plane-routing PRIVATE_IP --create-public-ip false" : "--data-plane-routing PUBLIC_IP --create-public-ip true",
-      "--staging-area-tags Project=${var.name},Environment=${var.environment},ManagedBy=terraform",
+      "--staging-area-tags Project=${var.name},Environment=${var.environment},ManagedBy=terraform,MigrationStack=${local.prefix}",
     ])
     "3_installer_credentials" = "eval $(aws sts assume-role --role-arn ${aws_iam_role.mgn_installer[0].arn} --role-session-name mgn-install --duration-seconds 3600 --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text | awk '{print \"export AWS_ACCESS_KEY_ID=\"$1\" AWS_SECRET_ACCESS_KEY=\"$2\" AWS_SESSION_TOKEN=\"$3}')"
   } : {}
@@ -188,7 +188,7 @@ locals {
     "set -euo pipefail",
     "R=${local.region}",
     "aws mgn initialize-service --region $R >/dev/null 2>&1 || true",
-    "COMMON='--staging-area-subnet-id ${local.staging_subnet} --replication-servers-security-groups-ids ${aws_security_group.mgn_replication[0].id} --replication-server-instance-type ${var.servers.replication_instance_type} --use-dedicated-replication-server false --associate-default-security-group false --default-large-staging-disk-type GP3 ${local.mgn_ebs_encryption} --bandwidth-throttling ${var.servers.bandwidth_mbps} ${var.servers.use_private_ip ? "--data-plane-routing PRIVATE_IP --create-public-ip false" : "--data-plane-routing PUBLIC_IP --create-public-ip true"} --staging-area-tags Project=${var.name},Environment=${var.environment},ManagedBy=terraform'",
+    "COMMON='--staging-area-subnet-id ${local.staging_subnet} --replication-servers-security-groups-ids ${aws_security_group.mgn_replication[0].id} --replication-server-instance-type ${var.servers.replication_instance_type} --use-dedicated-replication-server false --associate-default-security-group false --default-large-staging-disk-type GP3 ${local.mgn_ebs_encryption} --bandwidth-throttling ${var.servers.bandwidth_mbps} ${var.servers.use_private_ip ? "--data-plane-routing PRIVATE_IP --create-public-ip false" : "--data-plane-routing PUBLIC_IP --create-public-ip true"} --staging-area-tags Project=${var.name},Environment=${var.environment},ManagedBy=terraform,MigrationStack=${local.prefix}'",
     "RT=$(aws mgn describe-replication-configuration-templates --region $R --query 'items[0].replicationConfigurationTemplateID' --output text)",
     "if [ \"$RT\" = \"None\" ] || [ -z \"$RT\" ]; then aws mgn create-replication-configuration-template --region $R $COMMON >/dev/null; else aws mgn update-replication-configuration-template --region $R --replication-configuration-template-id \"$RT\" $COMMON >/dev/null; fi",
     "LAUNCH='--copy-private-ip false --copy-tags true --launch-disposition ${var.servers.launch_disposition} --target-instance-type-right-sizing-method ${var.servers.right_sizing}'",

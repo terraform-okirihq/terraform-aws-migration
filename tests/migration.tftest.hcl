@@ -260,6 +260,22 @@ run "mixed_estate_every_engine_share_and_os" {
     condition     = strcontains(output.summary.servers.setup["2_replication_template"], "--ebs-encryption DEFAULT") && !strcontains(output.summary.servers.setup["2_replication_template"], "CUSTOM")
     error_message = "pilot staging disks use the AWS-managed EBS key"
   }
+  assert {
+    condition     = strcontains(output.summary.servers.setup["2_replication_template"], "MigrationStack=acme-prod-mig")
+    error_message = "MGN replication servers and staging disks carry the stack tag, so the cost budget counts them"
+  }
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.dms_lag) == 1 && aws_cloudwatch_metric_alarm.dms_lag["ase"].dimensions.ReplicationTaskIdentifier == "MOCK" && aws_cloudwatch_metric_alarm.dms_lag["ase"].threshold == 600
+    error_message = "instance-based CDC tasks get a lag alarm on the task's resource ID (default 600s)"
+  }
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.dms_storage) == 1 && length(aws_cloudwatch_dashboard.migration) == 0 && length(aws_budgets_budget.migration) == 0
+    error_message = "pilot: storage alarm for the DMS instance; no dashboard and no budget unless asked"
+  }
+  assert {
+    condition     = local.tags.MigrationStack == "acme-prod-mig"
+    error_message = "every resource carries the stack tag the budget filters on"
+  }
 }
 
 run "production_on_platform_module" {
@@ -625,6 +641,83 @@ run "no_nat_needs_endpoints" {
     servers = { inventory = { web01 = { os = "rhel" } } }
   }
   expect_failures = [terraform_data.guardrails]
+}
+
+run "monitoring_dashboard_lag_alarms_and_budget" {
+  command = apply
+
+  variables {
+    migrate = ["databases", "files"]
+    target  = { vpc_id = "vpc-0123456789abcdef0", subnet_ids = ["subnet-0aaaaaaaaaaaaaaaa", "subnet-0bbbbbbbbbbbbbbbb"] }
+    databases = {
+      orders  = { source = { engine = "sybase", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:o-AbCdEf" }, target = { engine = "postgres", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ot-AbCdEf" } }
+      history = { source = { engine = "sybase", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:h-AbCdEf" }, target = { engine = "postgres", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ht-AbCdEf" }, mode = "full-load" }
+      shop    = { source = { engine = "mysql", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:s-AbCdEf" }, target = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:st-AbCdEf" } }
+    }
+    datasync_agents = { dc1 = { activation_key = "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE" } }
+    file_shares = {
+      media = { source = { type = "nfs", agent = "dc1", host = "nas01", path = "/exports/media" }, destination = { type = "s3" } }
+    }
+    monitoring = { dashboard = true, replication_lag_seconds = 120, budget_monthly_usd = 750, budget_alert_percents = [50, 100, 100] }
+  }
+
+  assert {
+    condition     = keys(aws_cloudwatch_metric_alarm.dms_lag) == ["orders"] && aws_cloudwatch_metric_alarm.dms_lag["orders"].threshold == 120
+    error_message = "lag alarms only for instance-based tasks with change capture, at the chosen threshold"
+  }
+  assert {
+    condition     = length(aws_cloudwatch_dashboard.migration) == 1 && strcontains(aws_cloudwatch_dashboard.migration[0].dashboard_body, "CDCLatencyTarget") && strcontains(aws_cloudwatch_dashboard.migration[0].dashboard_body, "task-0mock")
+    error_message = "dashboard shows DMS lag and DataSync transfers"
+  }
+  assert {
+    condition     = strcontains(jsondecode(aws_cloudwatch_dashboard.migration[0].dashboard_body).widgets[0].properties.markdown, "DMS Serverless replications (shop)")
+    error_message = "dashboard points serverless replications to the DMS console"
+  }
+  assert {
+    condition     = aws_budgets_budget.migration[0].limit_amount == "750.00"
+    error_message = "budget limit is the monthly amount"
+  }
+  assert {
+    condition     = length(one(aws_budgets_budget.migration[0].cost_filter).values) == 1 && contains(one(aws_budgets_budget.migration[0].cost_filter).values, "user:MigrationStack$acme-prod-mig")
+    error_message = "budget measures exactly this stack's tag"
+  }
+  assert {
+    condition     = length(aws_budgets_budget.migration[0].notification) == 3
+    error_message = "one alert per distinct actual percentage, plus a forecast alert"
+  }
+  assert {
+    condition     = output.monitoring.budget.name == "acme-prod-mig-monthly" && strcontains(output.monitoring.dashboard_url, "#dashboards/dashboard/acme-prod-mig") && contains(output.monitoring.alarms, "acme-prod-mig-dms-storage-low")
+    error_message = "monitoring output lists the dashboard, alarms and budget"
+  }
+  assert {
+    condition     = contains([for st in jsondecode(aws_sns_topic_policy.alerts.policy).Statement : st.Sid], "AllowBudgets") && contains([for st in jsondecode(aws_sns_topic_policy.alerts.policy).Statement : st.Sid], "AllowCloudWatchAlarms")
+    error_message = "budgets and CloudWatch alarms may publish to the alerts topic"
+  }
+}
+
+run "lag_alarms_can_be_turned_off" {
+  command = plan
+  variables {
+    migrate    = ["databases"]
+    target     = { vpc_id = "vpc-0123456789abcdef0", subnet_ids = ["subnet-0aaaaaaaaaaaaaaaa", "subnet-0bbbbbbbbbbbbbbbb"] }
+    databases  = { orders = { source = { engine = "sybase", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:o-AbCdEf" }, target = { engine = "postgres", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ot-AbCdEf" } } }
+    monitoring = { replication_lag_seconds = 0 }
+  }
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.dms_lag) == 0
+    error_message = "replication_lag_seconds = 0 turns the lag alarms off"
+  }
+}
+
+run "refuses_bad_monitoring_values" {
+  command = plan
+  variables {
+    migrate    = ["databases"]
+    target     = { vpc_id = "vpc-0123456789abcdef0", subnet_ids = ["subnet-0aaaaaaaaaaaaaaaa", "subnet-0bbbbbbbbbbbbbbbb"] }
+    databases  = { orders = { source = { engine = "mysql", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:o-AbCdEf" }, target = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ot-AbCdEf" } } }
+    monitoring = { replication_lag_seconds = -1, budget_monthly_usd = -5, budget_alert_percents = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100] }
+  }
+  expect_failures = [var.monitoring]
 }
 
 # ---------------------------------------------------------------- guardrails refuse bad input

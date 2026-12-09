@@ -183,6 +183,11 @@ variable "monitoring" {
     condition     = alltrue([for p in var.monitoring.budget_alert_percents : p > 0 && p <= 1000])
     error_message = "monitoring.budget_alert_percents must be percentages between 0 and 1000."
   }
+
+  validation {
+    condition     = length(distinct(var.monitoring.budget_alert_percents)) <= 9
+    error_message = "monitoring.budget_alert_percents takes at most 9 distinct values: AWS Budgets allows 10 notifications per budget, and one is the forecast alert."
+  }
 }
 
 variable "kms_key_arn" {

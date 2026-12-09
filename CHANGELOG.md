@@ -19,6 +19,8 @@
   - DMS change-capture lag alarm per instance-based task, and a replication-instance low-storage alarm.
   - Monthly AWS Budget for the stack (`budget_monthly_usd`), alerting on actual spend percentages and on forecast
     overrun.
+    MGN replication servers and staging disks carry the `MigrationStack` tag too, so the budget includes them.
+    At most 9 `budget_alert_percents` (AWS allows 10 notifications per budget; one is the forecast alert).
 - The alerts topic policy allows CloudWatch alarms (also used by the VPN-down alarm) and AWS Budgets to publish.
 - `.terraform.lock.hcl` is ignored: callers pin providers in their own configuration.
 

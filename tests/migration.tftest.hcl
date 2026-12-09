@@ -261,6 +261,10 @@ run "mixed_estate_every_engine_share_and_os" {
     error_message = "pilot staging disks use the AWS-managed EBS key"
   }
   assert {
+    condition     = strcontains(output.summary.servers.setup["2_replication_template"], "MigrationStack=acme-prod-mig")
+    error_message = "MGN replication servers and staging disks carry the stack tag, so the cost budget counts them"
+  }
+  assert {
     condition     = length(aws_cloudwatch_metric_alarm.dms_lag) == 1 && aws_cloudwatch_metric_alarm.dms_lag["ase"].dimensions.ReplicationTaskIdentifier == "MOCK" && aws_cloudwatch_metric_alarm.dms_lag["ase"].threshold == 600
     error_message = "instance-based CDC tasks get a lag alarm on the task's resource ID (default 600s)"
   }
@@ -711,7 +715,7 @@ run "refuses_bad_monitoring_values" {
     migrate    = ["databases"]
     target     = { vpc_id = "vpc-0123456789abcdef0", subnet_ids = ["subnet-0aaaaaaaaaaaaaaaa", "subnet-0bbbbbbbbbbbbbbbb"] }
     databases  = { orders = { source = { engine = "mysql", secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:o-AbCdEf" }, target = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ot-AbCdEf" } } }
-    monitoring = { replication_lag_seconds = -1, budget_monthly_usd = -5 }
+    monitoring = { replication_lag_seconds = -1, budget_monthly_usd = -5, budget_alert_percents = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100] }
   }
   expect_failures = [var.monitoring]
 }
